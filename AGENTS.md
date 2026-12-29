@@ -91,32 +91,12 @@ redrawn):
   state (folds, tab, filters).  `g` (`mayhem-refresh`) won't: it
   refetches, and data that hasn't changed doesn't redraw.  Reopening
   doesn't either: `mayhem-open-page` reuses a mounted page.
-- A mounted component keeps its old `vui-defcomponent` render and
-  props, so after changing one, remount the pages that show it: this
-  reopens each, back in its windows at its point, losing its folds.
-
-  ```elisp
-  (delq nil
-    (mapcar (lambda (buf)
-              (when-let* (((string-prefix-p "*mayhem" (buffer-name buf)))
-                          ((vui-get-instance buf))
-                          (page (buffer-local-value 'mayhem-page buf)))
-                (let ((name (buffer-name buf))
-                      (windows (get-buffer-window-list buf nil t))
-                      (pt (with-current-buffer buf (point))))
-                  (condition-case err
-                      (progn
-                        (kill-buffer buf)
-                        (save-window-excursion (mayhem-open page))
-                        (when-let* ((new (get-buffer name)))
-                          (dolist (w windows) (set-window-buffer w new))
-                          (with-current-buffer new (goto-char (min pt (point-max)))))
-                        name)
-                    (error (format "%s: %s" name (error-message-string err)))))))
-            (buffer-list)))
-  ```
-
-- Otherwise don't kill the user's buffers.  Kill only when a keymap
+- It also picks up a changed `vui-defcomponent`: its render, props, new
+  state and hooks.  Two things don't run again on an open page: an effect
+  whose dependencies are unchanged, and the body of the page's mode.
+  After changing one, do by hand what it would, such as a mode's new
+  local hook, or ask the user to reopen the page.
+- Don't kill the user's buffers.  Kill only when a keymap
   changed (and `makunbound` the map first, as `defvar` won't rebind
   it) or a stale `.elc` shadows the source.  Say if you did.
 - Never use `unload-feature`: it cascades into dependent features.

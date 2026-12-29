@@ -2,7 +2,7 @@
 
 ## Status
 
-Steps 1 to 3 are done; of step 4, the docs of those steps are.
+Done.  What is left is under [Afterwards](#afterwards).
 
 ## Problem
 
@@ -122,12 +122,10 @@ Each leaves `make ci-all` passing, and can be a commit of its own.
    the mode's hook.  Done, with its note in `docs/using-vui.md`.
 3. **Polling.**  Skip a hidden run page's ticks, and refresh on
    showing.  Done.
-4. **Docs.**
-   - `docs/using-vui.md`: drop the warning about `vui-mount` from a handler, and check the one about
-     `vui-collapsible`.
-   - `AGENTS.md`: drop the remount recipe if `vui-rerender` also covers
-     a component whose props or state changed.  So far only a changed
-     render body has been checked, and that works.
+4. **Docs.**  Drop from `docs/using-vui.md` the warning about `vui-mount`
+   from a handler, narrow the one about `vui-collapsible`, and drop the
+   remount recipe from `AGENTS.md`: `vui-rerender` picks up a component's
+   new render, props, state and hooks.  Done.
 
 ## Tests
 

@@ -15,16 +15,14 @@ Gotchas of vui.el as mayhem.el uses it.
   `run-with-timer`, so it stops when the component unmounts.  Give it nil
   seconds while there is nothing to do, or return `:stop` from its body
   when done.
-- **Layout.**  `vui-collapsible` indents only its first body line; pass
+- **Layout.**  `vui-collapsible` indents only the first line of a
+  `vui-text` holding several, so give it a `vui-text` per line, or pass
   `:indent 0` when rows indent themselves.  For rows, use `propertize`d
   `vui-text`, not `vui-button`, so segments keep their faces.
 - **Update in place; don't remount.**  To change what a page shows, pass
   new props or state; a part that must start afresh takes the new value
-  as its `:key`.  A remount reruns every fetch and loses folds.  Worse,
-  vui runs handlers inside a `let` of `vui--root-instance`, so a
-  `vui-mount` from a handler is undone on return and leaves the new
-  page's effects running.  Remount only to start over (`g`, opening a
-  page), and from a handler defer it with `(run-at-time 0 nil ...)`.
+  as its `:key`.  A remount reruns every fetch and loses folds, so mount
+  only when opening a page.
 
 ## Reading the sync store
 
