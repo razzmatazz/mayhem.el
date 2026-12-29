@@ -2,7 +2,7 @@
 
 ## Status
 
-Step 1 is done.  Step 3 needs a decision on the question under
+Steps 1 and 2 are done.  Step 3 needs a decision on the question under
 [Coming back to a page](#coming-back-to-a-page).
 
 ## Problem
@@ -123,19 +123,18 @@ Each leaves `make ci-all` passing, and can be a commit of its own.
    `mayhem-use-timer`.  Done, with the timer advice in
    `docs/using-vui.md`.
 2. **Rendering.**  Add the stale flag, `mayhem-sync--render-page` and
-   the mode's hook.
+   the mode's hook.  Done, with its note in `docs/using-vui.md`.
 3. **Polling.**  Skip a hidden run page's ticks, and refresh on showing
    if so decided.
 4. **Docs.**
-   - `docs/using-vui.md`: re-render through `mayhem-sync--render-page`;
-     drop the warning about `vui-mount` from a handler, and check the one about
+   - `docs/using-vui.md`: drop the warning about `vui-mount` from a handler, and check the one about
      `vui-collapsible`.
    - `docs/mayhem-sync.md`, `docs/usage.md`: a going run refetches only
      while shown.
    - `AGENTS.md`: drop the remount recipe if `vui-rerender` also covers
      a component whose props or state changed.  So far only a changed
      render body has been checked, and that works.
-   - `CHANGELOG.md`: a line for steps 2 and 3.
+   - `CHANGELOG.md`: a line for step 3.
 
 ## Tests
 

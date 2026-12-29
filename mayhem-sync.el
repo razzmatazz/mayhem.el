@@ -282,10 +282,40 @@ FORCE fetches even data fetched just now, but not data fixed for good
 
 ;; Each `mayhem-sync-use-resource' registers its buffer and a version
 ;; ref under its resource key; a change bumps the versions and
-;; re-renders each buffer once.
+;; re-renders each buffer once: now if a window shows it, else once one
+;; does.
 
 (defvar mayhem-sync--subscriptions (make-hash-table :test #'equal)
   "Resource key to the (BUFFER . VERSION-REF) of each page reading it.")
+
+(defvar-local mayhem-sync--stale nil
+  "Non-nil if this page missed a render while no window showed it.")
+
+(defun mayhem-sync--shown-p (buf)
+  "Return non-nil if BUF is in a window, on any frame.
+A minimized frame counts: restoring one changes no window's buffer, so
+`mayhem-sync--on-shown' would not notice."
+  (get-buffer-window buf t))
+
+(defun mayhem-sync--render-page (buf)
+  "Re-render BUF's page now if it is in a window, else once it is."
+  (when-let* ((root (and (buffer-live-p buf) (vui-get-instance buf))))
+    (let ((shown (mayhem-sync--shown-p buf)))
+      (with-current-buffer buf
+        (setq mayhem-sync--stale (not shown)))
+      (when shown
+        (vui-rerender root)))))
+
+(defun mayhem-sync--render-stale (buf)
+  "Re-render BUF's page if it missed a render, see `mayhem-sync--stale'."
+  (when (and (buffer-live-p buf) (buffer-local-value 'mayhem-sync--stale buf))
+    (mayhem-sync--render-page buf)))
+
+(defun mayhem-sync--on-shown (window)
+  "Render the page now in WINDOW if it is stale.
+For a page's local `window-buffer-change-functions'.  From a timer, as
+that hook runs during redisplay."
+  (run-at-time 0 nil #'mayhem-sync--render-stale (window-buffer window)))
 
 (defun mayhem-sync--on-change (keys)
   "Re-render, once each, the pages reading a resource in KEYS."
@@ -294,9 +324,7 @@ FORCE fetches even data fetched just now, but not data fixed for good
       (pcase-dolist (`(,buf . ,version) (gethash key mayhem-sync--subscriptions))
         (setcar version (1+ (car version)))
         (unless (memq buf buffers) (push buf buffers))))
-    (dolist (buf buffers)
-      (when-let* ((root (and (buffer-live-p buf) (vui-get-instance buf))))
-        (vui-rerender root)))))
+    (mapc #'mayhem-sync--render-page buffers)))
 
 (defvar-local mayhem-sync--loading-keys nil
   "Keys of the resources this buffer's page reads that are being fetched.")
@@ -345,10 +373,7 @@ A new one renders the page again, for the pinned heading it leads (see
                     (propertize notice 'face 'warning))))
         (unless (equal-including-properties line header-line-format)
           (setq header-line-format line)
-          (run-at-time 0 nil (lambda ()
-                               (when-let* (((buffer-live-p buf))
-                                           (instance (vui-get-instance buf)))
-                                 (vui-rerender instance)))))))))
+          (run-at-time 0 nil #'mayhem-sync--render-page buf))))))
 
 (defun mayhem-sync-use-resource (spec)
   "Return the snapshot of SPEC, as `mayhem-sync-read' gives it.

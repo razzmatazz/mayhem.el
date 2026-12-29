@@ -151,6 +151,63 @@
               (press "Show fewer" 3)))
         (kill-buffer buffer)))))
 
+(vui-defcomponent mayhem-vui-tests--reader ()
+  "Shows the resource (thing)."
+  :render (vui-text (format "n=%s" (plist-get (mayhem-sync-use-resource '(thing)) :data))))
+
+(ert-deftest mayhem-vui-test-hidden-page-renders-when-shown ()
+  "A page no window shows renders what changed once shown, not before."
+  (let* ((mayhem-sync--db (mayhem-sync--create (sqlite-open nil)))
+         (mayhem-sync--loading (make-hash-table :test #'equal))
+         (mayhem-sync--resources (make-hash-table :test #'eq))
+         (mayhem-sync--subscriptions (make-hash-table :test #'equal))
+         (vui-render-delay nil)
+         (done nil)
+         (renders 0)
+         (count (lambda (&rest _) (cl-incf renders)))
+         (buf (get-buffer-create "*mayhem-vui-test*"))
+         (other (get-buffer-create "*mayhem-vui-test-other*")))
+    (mayhem-sync-define-resource thing ()
+      :fetch (lambda (d) (setq done d)))
+    (cl-flet ((change (n)
+                (mayhem-sync-request '(thing) t)
+                (funcall done t n))
+              (text () (with-current-buffer buf (buffer-string)))
+              (stale () (buffer-local-value 'mayhem-sync--stale buf)))
+      (unwind-protect
+          (save-window-excursion
+            (with-current-buffer buf (mayhem-page-mode))
+            (vui-mount (vui-component 'mayhem-vui-tests--reader) (buffer-name buf))
+            (advice-add 'vui-rerender :before count)
+            (funcall done t 1)
+            (should (string-search "n=1" (text)))
+            (should (= renders 1))
+            (switch-to-buffer other)
+            (change 2)
+            (change 3)
+            (should (string-search "n=1" (text)))
+            (should (= renders 1))
+            (should (stale))
+            ;; Batch Emacs does not redisplay, so run what the hook would.
+            (should (memq #'mayhem-sync--on-shown
+                          (buffer-local-value 'window-buffer-change-functions buf)))
+            (switch-to-buffer buf)
+            (mayhem-sync--on-shown (selected-window))
+            (accept-process-output nil 0.05)
+            (should (string-search "n=3" (text)))
+            (should (= renders 2))
+            (should-not (stale))
+            ;; Killed before its render, it is left alone.
+            (switch-to-buffer other)
+            (change 4)
+            (should (stale))
+            (kill-buffer buf)
+            (mayhem-sync--render-stale buf)
+            (should (= renders 2)))
+        (advice-remove 'vui-rerender count)
+        (when (buffer-live-p buf) (kill-buffer buf))
+        (kill-buffer other)))))
+
 (ert-deftest mayhem-vui-test-block-long ()
   (let ((text (mapconcat (lambda (n) (format "line %d" n)) (number-sequence 1 20) "\n")))
     ;; A long block shows its first lines, and a button the rest...

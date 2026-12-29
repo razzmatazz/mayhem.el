@@ -47,6 +47,10 @@ resource beside its page, and read it during render:
 - A fetch that returns the stored data renders nothing.  One that
   changes it re-renders every page reading it, from the root, so a
   component reading a resource must not be `:memo`.
+- Only pages in a window re-render.  One out of sight is marked
+  `mayhem-sync--stale`, and re-renders once a window shows it.  So
+  re-render a page through `mayhem-sync--render-page`, not
+  `vui-rerender`, unless it is the page the user is acting on.
 - `:fetched-at` is nil until the first success; tell "no data yet"
   from "empty" by it.  `mayhem-snapshot-view` does: it shows the data,
   else a skeleton, else the error.  A failed refresh keeps the data and sets

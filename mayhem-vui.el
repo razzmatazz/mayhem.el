@@ -242,6 +242,7 @@ A page with two sets it in its mode, and renders the other while
   ;; So `revert-buffer', and `gr' under Evil, refresh as `g' does.
   (setq-local revert-buffer-function #'mayhem-sync-revert-buffer)
   (mayhem--ts-eldoc-setup)
+  (add-hook 'window-buffer-change-functions #'mayhem-sync--on-shown nil t)
   ;; No blank header line at a page's top, see `mayhem-sticky-page'.
   (setq-local vui-sticky-keep-header-line nil))
 
