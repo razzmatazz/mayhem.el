@@ -2,7 +2,7 @@
 
 ## Status
 
-Not started.  Needs a decision on the question under
+Step 1 is done.  Step 3 needs a decision on the question under
 [Coming back to a page](#coming-back-to-a-page).
 
 ## Problem
@@ -103,36 +103,32 @@ alone, so it would keep an old one.
 
 ```elisp
 (vui-use-interval (to) (and moving mayhem-unfold-interval)
-  (let ((next (mayhem-unfold-step now from to)))
-    (vui-set-state :shown next)
-    (when (= next to) :stop)))
+  (setq now (mayhem-unfold-step now from to))
+  (vui-set-state :shown now)
+  (when (= now to) :stop))
 ```
 
-Two differences from `mayhem-use-timer` to keep in mind:
-
-- It stops on `:stop`, not on nil.
-- `now` comes from the last render.  A tick that beats the render of the
-  one before repeats a step.  At 25 ms a frame that should be rare, and
-  only slows the fold by a frame.
+It stops on `:stop`, not on nil as `mayhem-use-timer` did.  Setting `now`
+itself lets a tick that beats the last one's render go on from it.
 
 `vui-use-interval` signals for an interval that isn't a positive number
-or nil, so check what `mayhem-run-refresh-interval` set to 0 should do;
-today it makes a timer that fires only once.
+or nil, so `mayhem-run-refresh-interval` set to 0 is passed as nil: no
+timer.
 
 ## Steps
 
 Each leaves `make ci-all` passing, and can be a commit of its own.
 
 1. **Timers.**  Switch both to `vui-use-interval` and delete
-   `mayhem-use-timer`.  Nothing changes for users.
+   `mayhem-use-timer`.  Done, with the timer advice in
+   `docs/using-vui.md`.
 2. **Rendering.**  Add the stale flag, `mayhem-sync--render-page` and
    the mode's hook.
 3. **Polling.**  Skip a hidden run page's ticks, and refresh on showing
    if so decided.
 4. **Docs.**
    - `docs/using-vui.md`: re-render through `mayhem-sync--render-page`;
-     replace the timer advice with `vui-use-interval`; drop the warning
-     about `vui-mount` from a handler, and check the one about
+     drop the warning about `vui-mount` from a handler, and check the one about
      `vui-collapsible`.
    - `docs/mayhem-sync.md`, `docs/usage.md`: a going run refetches only
      while shown.

@@ -34,7 +34,8 @@
 
 
 (defcustom mayhem-run-refresh-interval 10
-  "Seconds between refetches of a run's page while the run is going."
+  "Seconds between refetches of a run's page while the run is going.
+With 0, only `g' refetches it."
   :type 'number
   :group 'mayhem)
 
@@ -651,16 +652,9 @@ hook."
   (let* ((spec (list 'run owner project target number))
          (snapshot (mayhem-sync-use-resource spec))
          (live (mayhem-run--live-p (alist-get 'run (plist-get snapshot :data)))))
-    (vui-use-effect (live)
-      (when live
-        (let* ((buf (current-buffer))
-               (timer nil))
-          (setq timer (run-with-timer mayhem-run-refresh-interval mayhem-run-refresh-interval
-                                      (lambda ()
-                                        (if (buffer-live-p buf)
-                                            (mayhem-sync-request spec t)
-                                          (cancel-timer timer)))))
-          (lambda () (cancel-timer timer)))))
+    (vui-use-interval () (and live (> mayhem-run-refresh-interval 0)
+                              mayhem-run-refresh-interval)
+      (mayhem-sync-request spec t))
     snapshot))
 
 (defun mayhem-run--pin-status (snapshot)

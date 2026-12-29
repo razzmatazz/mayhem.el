@@ -599,31 +599,6 @@ label."
                          (mayhem-link (mayhem--ci-label ci-type ci-url) ci-url)
                        ci-type))))))
 
-(defmacro mayhem-use-timer (deps interval active &rest body)
-  "Run BODY every INTERVAL seconds while ACTIVE, tied to the component.
-The timer starts when the component renders with ACTIVE true, and
-restarts when DEPS, a list of variables as `vui-use-effect' takes,
-change; ACTIVE should depend only on them.  It is cancelled when DEPS
-change, when the component unmounts, when BODY returns nil (done), and
-when BODY signals, so a broken frame is reported once, not every tick.
-BODY runs in the component's context, so it may call `vui-set-state'.
-From octocat.el's `octocat-vui-use-timer'."
-  (declare (indent 3))
-  (let ((timer (make-symbol "timer")))
-    `(vui-use-effect ,deps
-       (when ,active
-         (let ((,timer nil))
-           (setq ,timer
-                 (run-with-timer
-                  ,interval ,interval
-                  (vui-with-async-context
-                   (condition-case err
-                       (unless (progn ,@body)
-                         (cancel-timer ,timer))
-                     (error (cancel-timer ,timer)
-                            (signal (car err) (cdr err)))))))
-           (lambda () (cancel-timer ,timer)))))))
-
 (defconst mayhem-unfold-growth 0.5
   "How much of the distance still to go each frame of an unfolding moves.
 It eases out onto its end; each frame moves at least one line.")
@@ -650,11 +625,11 @@ Return how many lines to show now.  Call it during render, as any
 hook; the component's :shown starts at the end it is at rest on."
   (let* ((now (max (min shown (max to from)) (min to from)))
          (moving (/= now to)))
-    (mayhem-use-timer (moving to) mayhem-unfold-interval moving
+    (vui-use-interval (to) (and moving mayhem-unfold-interval)
+      ;; `now' itself, so a tick before the last one's render goes on from it.
       (setq now (mayhem-unfold-step now from to))
       (vui-set-state :shown now)
-      ;; Setting an unchanged value doesn't re-render, so stop at TO.
-      (/= now to))
+      (when (= now to) :stop))
     now))
 
 (vui-defcomponent mayhem-fold (title summary parts lines)

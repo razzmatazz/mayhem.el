@@ -11,9 +11,10 @@ Gotchas of vui.el as mayhem.el uses it.
   in `vui-async-callback`, so `vui-set-state` reaches the component.
   The callback may run in any buffer: capture the page's buffer first
   to touch buffer-local state like `mode-line-process`.
-- **Timers.**  Cancel them on unmount (return a cleanup function), and
-  stop them from the callback when done: setting unchanged state does not
-  re-render, so nothing else will.
+- **Timers.**  Repeat work with `vui-use-interval`, never a bare
+  `run-with-timer`, so it stops when the component unmounts.  Give it nil
+  seconds while there is nothing to do, or return `:stop` from its body
+  when done.
 - **Layout.**  `vui-collapsible` indents only its first body line; pass
   `:indent 0` when rows indent themselves.  For rows, use `propertize`d
   `vui-text`, not `vui-button`, so segments keep their faces.

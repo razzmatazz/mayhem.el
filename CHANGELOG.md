@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
+* `mayhem-run-refresh-interval` of 0 stops a going run's page refetching on its own
 * A pinned heading starts with the page's status: a run's, a defect's state and severity, a target's latest run's
 * A pinned heading keeps to the page's width (`mayhem-max-width`)
 * vui pins the heading in the header line now: update vui to its 2026-11-10 snapshot or later

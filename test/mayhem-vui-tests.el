@@ -124,6 +124,33 @@
     (vui-render vnode)
     (buffer-substring-no-properties (point-min) (point-max))))
 
+(ert-deftest mayhem-vui-test-unfold-list-animates ()
+  "The button unfolds every row, then folds them back, leaving no timer."
+  (let ((buffer "*mayhem-vui-test*")
+        (timers (length timer-list)))
+    (cl-flet ((press (label rows)
+                (goto-char (point-min))
+                (search-forward label)
+                (push-button (match-beginning 0))
+                (let ((tries 0))
+                  (while (and (< (cl-incf tries) 100)
+                              (not (and (= (how-many "^row" (point-min) (point-max)) rows)
+                                        (= (length timer-list) timers))))
+                    (accept-process-output nil 0.02)))
+                (should (= (how-many "^row" (point-min) (point-max)) rows))
+                (should (= (length timer-list) timers))))
+      (unwind-protect
+          (save-window-excursion
+            (vui-mount (vui-component 'mayhem-unfold-list
+                         :rows (mapcar (lambda (n) (vui-text (format "row %d\n" n)))
+                                       (number-sequence 1 20))
+                         :limit 3 :what "rows")
+                       buffer)
+            (with-current-buffer buffer
+              (press "Show all 20 rows" 20)
+              (press "Show fewer" 3)))
+        (kill-buffer buffer)))))
+
 (ert-deftest mayhem-vui-test-block-long ()
   (let ((text (mapconcat (lambda (n) (format "line %d" n)) (number-sequence 1 20) "\n")))
     ;; A long block shows its first lines, and a button the rest...
