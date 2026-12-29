@@ -2,8 +2,7 @@
 
 ## Status
 
-Steps 1 and 2 are done.  Step 3 needs a decision on the question under
-[Coming back to a page](#coming-back-to-a-page).
+Steps 1 to 3 are done; of step 4, the docs of those steps are.
 
 ## Problem
 
@@ -75,15 +74,12 @@ melpazoid rules out.
 With polling paused, a going run's page can be long out of date when it
 is shown again.  The next tick would fix that, up to 10 s later.
 
-**To decide:** should showing a page also call `(mayhem-sync-refresh buf
-t)`, which refetches only what is no longer fresh?
+Showing a page therefore also calls `(mayhem-sync-refresh buf t)`, which
+refetches only what is no longer fresh.
 
-- **Yes (recommended).**  Opening a page that is already open does this
-  today, so switching to it with `C-x b` or `q` would act the same.
-  Costly resources keep their long `:max-age`, so they aren't fetched
-  again early.
-- **No.**  Only the going run catches up, at its next tick.  Fewer
-  requests, but a page reached with `C-x b` may show old data, as now.
+Opening a page that is already open does this too, so switching to it
+with `C-x b` or `q` acts the same.  Costly resources keep their long
+`:max-age`, so they aren't fetched again early.
 
 ### Timers
 
@@ -91,7 +87,7 @@ t)`, which refetches only what is no longer fresh?
 
 ```elisp
 (vui-use-interval () (and live mayhem-run-refresh-interval)
-  (when (get-buffer-window nil t)
+  (when (mayhem-sync--shown-p (current-buffer))
     (mayhem-sync-request spec t)))
 ```
 
@@ -124,17 +120,14 @@ Each leaves `make ci-all` passing, and can be a commit of its own.
    `docs/using-vui.md`.
 2. **Rendering.**  Add the stale flag, `mayhem-sync--render-page` and
    the mode's hook.  Done, with its note in `docs/using-vui.md`.
-3. **Polling.**  Skip a hidden run page's ticks, and refresh on showing
-   if so decided.
+3. **Polling.**  Skip a hidden run page's ticks, and refresh on
+   showing.  Done.
 4. **Docs.**
    - `docs/using-vui.md`: drop the warning about `vui-mount` from a handler, and check the one about
      `vui-collapsible`.
-   - `docs/mayhem-sync.md`, `docs/usage.md`: a going run refetches only
-     while shown.
    - `AGENTS.md`: drop the remount recipe if `vui-rerender` also covers
      a component whose props or state changed.  So far only a changed
      render body has been checked, and that works.
-   - `CHANGELOG.md`: a line for step 3.
 
 ## Tests
 

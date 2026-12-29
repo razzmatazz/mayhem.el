@@ -62,7 +62,7 @@ A resource is defined beside the page that shows it:
 | Most | `mayhem-sync-fresh-for` (30 s) | it changes as runs come and go |
 | A workspace's targets | 5 minutes | they come and go rarely, and every `mayhem-jump` asks for each workspace's |
 | A finished run (ended, failed or stopped) | `mayhem-sync-settled-for` (a day) | it no longer changes |
-| A running run | 30 s, and the page refetches every `mayhem-run-refresh-interval` (10 s) | it is changing |
+| A running run | 30 s, and the page, while a window shows it, refetches every `mayhem-run-refresh-interval` (10 s) | it is changing |
 | A defect, a test case | a day | they change rarely, if ever |
 | A finished run's test suite | `t`: for good | it cannot change, and each fetch downloads every file |
 | A going run's test suite | 10 minutes | it changes, but each fetch downloads every file |
@@ -94,8 +94,8 @@ fetching it again:
   and it is refetched no more often than the suite.
 
 `g` (`mayhem-sync-refresh`) refetches every resource on the page,
-however fresh, except data kept for good.  Opening a page that is already open refetches only
-what is stale.
+however fresh, except data kept for good.  Opening a page that is already
+open, or showing it in a window again, refetches only what is stale.
 
 ### The resources
 
@@ -158,7 +158,8 @@ at once.  When the fetch calls back:
 - failure: the error is written, the data kept;
 - either way, if the snapshot changed (a new hash, or an error set or
   cleared), `mayhem-sync-change-functions` runs with the key, which
-  re-renders the subscribed pages, each once.
+  re-renders the subscribed pages, each once: at once if a window
+  shows it, else once one does.
 
 Which resources are loading is kept in memory only
 (`mayhem-sync--loading`), and reported through

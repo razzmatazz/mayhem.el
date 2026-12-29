@@ -311,11 +311,18 @@ A minimized frame counts: restoring one changes no window's buffer, so
   (when (and (buffer-live-p buf) (buffer-local-value 'mayhem-sync--stale buf))
     (mayhem-sync--render-page buf)))
 
+(defun mayhem-sync--catch-up (buf)
+  "Bring BUF's page, now in a window, up to date.
+Render what it missed, and refetch what is not fresh, as opening it does."
+  (when (and (buffer-live-p buf) (mayhem-sync--shown-p buf))
+    (mayhem-sync--render-stale buf)
+    (mayhem-sync-refresh buf t)))
+
 (defun mayhem-sync--on-shown (window)
-  "Render the page now in WINDOW if it is stale.
+  "Bring the page now in WINDOW up to date, see `mayhem-sync--catch-up'.
 For a page's local `window-buffer-change-functions'.  From a timer, as
 that hook runs during redisplay."
-  (run-at-time 0 nil #'mayhem-sync--render-stale (window-buffer window)))
+  (run-at-time 0 nil #'mayhem-sync--catch-up (window-buffer window)))
 
 (defun mayhem-sync--on-change (keys)
   "Re-render, once each, the pages reading a resource in KEYS."

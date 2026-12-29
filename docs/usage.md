@@ -63,7 +63,8 @@ A code run then shows:
 An API run shows its endpoints instead.
 
 A run that is still going, and its log, refresh themselves every
-`mayhem-run-refresh-interval` (10) seconds.
+`mayhem-run-refresh-interval` (10) seconds while a window shows them;
+0 turns that off.
 
 ## Defect
 
@@ -149,7 +150,7 @@ SQLite file per Mayhem host; deleting it is safe.  How it works is in
 | `mayhem-open-urls` | `t` | open web app links in mayhem.el |
 | `mayhem-max-width` | `100` | most columns a page takes; nil for the whole window |
 | `mayhem-sticky-title` | `t` | keep a page's heading in the header line once scrolled past it |
-| `mayhem-run-refresh-interval` | `10` | seconds between refreshes of a running run |
+| `mayhem-run-refresh-interval` | `10` | seconds between refreshes of a running run on screen; 0 for none |
 | `mayhem-sync-fresh-for` | `30` | seconds a page's data is reused before refetching |
 | `mayhem-sync-settled-for` | a day | the same, for data that no longer changes |
 | `mayhem-mayhemfile-validate-command` | `mayhem validate --no-docker` | checks a Mayhemfile; nil turns checking off |
