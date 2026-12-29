@@ -2,7 +2,7 @@
 
 ## Status
 
-Done.  What is left is under [Afterwards](#afterwards).
+Done.
 
 ## Problem
 
@@ -158,14 +158,4 @@ stands still; show it again and see it catch up.
 
 ## Afterwards
 
-Separate work, in this order:
-
-1. Fit pages in narrow windows (octocat `e95f1a4`): at 50 columns, run
-   lists take 96, defect lists 89, and headings and the trend's tab row
-   overflow.
-2. Fetch CI's dependencies only when they may have changed (`b43652e`).
-3. Drop resources from the store that weren't fetched for 30 days, and
-   the files only they name.
-4. Count and time renders in `mayhem-doctor` (`3ad197f`).
-5. See whether `mayhem-trend-view` still needs its workaround for vui
-   wiping the buffer; it could not be reproduced on 2026-12-29.
+The work that came up beside this is tracked in the [index](index.md).
