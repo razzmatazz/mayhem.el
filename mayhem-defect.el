@@ -106,10 +106,8 @@ SOURCE is \"api\" or \"code\"."
       (mayhem-block "Reproduce"
                     (when-let* ((cmd (alist-get 'repro_cmdline evidence)))
                       (mayhem-command cmd)))
-      (mayhem-block "Backtrace"
-                    (if-let* ((frames (alist-get 'frames evidence)))
-                        (mayhem-backtrace frames)
-                      (alist-get 'backtrace evidence)))))))
+      (mayhem-backtrace (alist-get 'frames evidence) (alist-get 'backtrace evidence)
+                        (alist-get 'scm evidence))))))
 
 (defun mayhem-defect--render (owner project target data)
   "Return the vnodes of a defect of TARGET of PROJECT of OWNER, showing DATA."

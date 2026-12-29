@@ -100,6 +100,30 @@ the repository's host (`github.com/owner/name`); RET follows them with
 `browse-url`.  Branches and commits link on GitHub, GitLab and
 Bitbucket.
 
+So do the source files in a crash's backtrace, to their line at the
+commit of the run it is from.  Mayhem gives a file's path where it was
+built, which may not be its path in the repository:
+
+- On GitHub, the page asks for the repository's list of files at that
+  commit, and links the one whose path ends most alike:
+  `/app/src/gps.c` is `car/src/gps.c`, if no other is as alike.  Set
+  `mayhem-github-lookup` to nil to ask GitHub nothing.
+- Elsewhere, or if GitHub doesn't answer, a file below a directory named
+  as the repository links: `/src/libpng/pngread.c` of `acme/libpng`.  A
+  file the build moved or made may then lead to a page not found.
+
+Libraries' files stay plain, as do all of a run that names no commit.
+A line can be off if the run's image was built from another commit than
+the run names; Mayhem doesn't tell.
+
+For private repositories, and past GitHub's 60 requests an hour, set
+`mayhem-github-token`, say to the GitHub CLI's:
+
+```elisp
+(setq mayhem-github-token
+      (lambda () (car (process-lines "gh" "auth" "token"))))
+```
+
 A project's defect trend covers the last 12 months, 3 months, 30 days,
 7 days or 24 hours; pick one with RET.  A target's covers 30 days.
 Only members of a workspace can see its trends; others' pages leave the

@@ -38,6 +38,24 @@
   "The Mayhem CLI's config file, holding the API `url' and `token'."
   :type 'file)
 
+(defcustom mayhem-github-lookup t
+  "Whether a backtrace's source files are looked up in their GitHub repository.
+A build often moves files, so a path alone may not say where one is in
+the repository.  This asks GitHub's API for the list of files at the
+run's commit.  Without it, only a file below a directory named as the
+repository links, and may lead to a page not found."
+  :type 'boolean)
+
+(defcustom mayhem-github-token nil
+  "Token for GitHub's API, or a function of no arguments returning one.
+Private repositories need one that can read their contents; without,
+GitHub also answers only 60 requests an hour.  Such as, to use the
+GitHub CLI's:
+
+  (lambda () (car (process-lines \"gh\" \"auth\" \"token\")))"
+  :type '(choice (const :tag "None" nil) string function)
+  :risky t)
+
 (defconst mayhem--page-size 100
   "Items per page when listing; the API allows at most 100.")
 
@@ -108,19 +126,25 @@ Call CALLBACK with (OK DATA): OK is non-nil on success, DATA is the
 parsed JSON (objects as alists, arrays as lists) or an error message.
 With RAW, DATA on success is the body's bytes, as a unibyte string."
   (condition-case err
-      (let* ((config (mayhem--read-config))
-             (url-request-extra-headers
-              `(("X-Mayhem-Token" . ,(concat "token " (alist-get 'token config)))
-                ("Accept" . "application/json"))))
-        (url-retrieve (mayhem--api-url (alist-get 'url config) path params)
-                      (lambda (status)
-                        (let ((result (condition-case err
-                                          (mayhem--api-response status raw)
-                                        (error (list nil (error-message-string err))))))
-                          (kill-buffer (current-buffer))
-                          (apply callback result)))
-                      nil t t))
+      (let ((config (mayhem--read-config)))
+        (mayhem--http-get (mayhem--api-url (alist-get 'url config) path params)
+                          `(("X-Mayhem-Token" . ,(concat "token " (alist-get 'token config)))
+                            ("Accept" . "application/json"))
+                          callback raw))
     (error (run-at-time 0 nil callback nil (error-message-string err)))))
+
+(defun mayhem--http-get (url headers callback &optional raw)
+  "GET URL with HEADERS in the background.
+CALLBACK and RAW are as for `mayhem--api-get'."
+  (let ((url-request-extra-headers headers))
+    (url-retrieve url
+                  (lambda (status)
+                    (let ((result (condition-case err
+                                      (mayhem--api-response status raw)
+                                    (error (list nil (error-message-string err))))))
+                      (kill-buffer (current-buffer))
+                      (apply callback result)))
+                  nil t t)))
 
 (defun mayhem--api-get-all (path key callback &optional params offset items)
   "GET every page of the list under KEY at PATH, with query PARAMS.
@@ -587,6 +611,132 @@ are not known: GitHub's, GitLab's and Bitbucket's are."
       ('branch (and forge (concat home "/" (car forge) "/" ref)))
       ('commit (and forge (concat home "/" (cdr forge) "/" ref))))))
 
+(defun mayhem--clean-file (file)
+  "Return FILE, a build's source path, absolute and without . and .. parts."
+  (let (file-name-handler-alist)
+    (expand-file-name file "/")))
+
+(defun mayhem--repo-file (repo file)
+  "Return the path in REPO, (HOST . PATH), of FILE, a build's source path.
+That is what follows the directory named as REPO, as builds keep their
+checkout in one: /src/zlib/./inflate.c is inflate.c of madler/zlib.
+Nil without one: the file is then a library's, or its place unknown."
+  (let ((name (regexp-quote (file-name-nondirectory (cdr repo))))
+        (file (mayhem--clean-file file))
+        case-fold-search)
+    ;; GitHub's runners check out into work/NAME/NAME.
+    (when (or (string-match (format "/work/%s/%s/" name name) file)
+              (string-match (format "/%s/" name) file))
+      (substring file (match-end 0)))))
+
+(defconst mayhem--library-file-regexp
+  (rx (or (seq bos "/usr/") "/build/glibc" "/llvm-project/" "/rustc/" "/.cargo/"
+          "/pkg/mod/" (seq "@v" digit) "/node_modules/" "/site-packages/"))
+  "Matches a build's source path that is a library's, not the target's.")
+
+(defun mayhem--library-file-p (repo file)
+  "Return non-nil if FILE, a build's source path, is a library's, not REPO's."
+  (and (string-match-p mayhem--library-file-regexp file)
+       (not (mayhem--repo-file repo file))))
+
+(defun mayhem--find-repo-file (repo file paths)
+  "Return the one of PATHS, all the files of REPO, that a build has as FILE.
+FILE is a build's source path, which may have moved: it is the path
+ending most alike.  Nil when two are as alike, or none enough: a file
+in REPO's checkout needs only its name alike, another its directory
+too, or all of a relative path, which has no build directory to drop."
+  (let ((known (mayhem--repo-file repo file)))
+    (cond
+     ((and known (member known paths)) known)
+     ((mayhem--library-file-p repo file) nil)
+     (t
+      (let* ((parts (reverse (split-string (mayhem--clean-file file) "/" t)))
+             (most 0)
+             found)
+        (dolist (path paths)
+          (when (string-suffix-p (car parts) path)
+            (let ((alike (length (seq-take-while
+                                  #'identity
+                                  (seq-mapn #'equal parts (reverse (split-string path "/")))))))
+              (cond ((> alike most) (setq most alike found (list path)))
+                    ((= alike most) (push path found))))))
+        (and (> most 0)
+             (null (cdr found))
+             (or known
+                 (= most (length parts))
+                 (and (string-prefix-p "/" file) (> most 1)))
+             (car found)))))))
+
+(defun mayhem--fetch-repo-files (path revision files callback)
+  "Find where FILES, a build's source paths, are in a GitHub repository.
+PATH is the repository's \"owner/name\", REVISION the commit built.
+Call CALLBACK with (OK DATA): DATA is an alist of each file found to its
+path in the repository, or an error message."
+  (let ((token (if (functionp mayhem-github-token)
+                   (funcall mayhem-github-token)
+                 mayhem-github-token)))
+    (mayhem--http-get
+     (format "https://api.github.com/repos/%s/git/trees/%s?recursive=1" path revision)
+     `(("Accept" . "application/vnd.github+json")
+       ,@(and token `(("Authorization" . ,(concat "Bearer " token)))))
+     (lambda (ok data)
+       (cond
+        ((not ok) (funcall callback nil data))
+        ;; A file missing from part of a list may still be there.
+        ((alist-get 'truncated data)
+         (funcall callback nil "The repository has too many files to list"))
+        (t
+         (let ((paths (mapcar (lambda (entry) (alist-get 'path entry))
+                              (seq-filter (lambda (entry) (equal (alist-get 'type entry) "blob"))
+                                          (alist-get 'tree data)))))
+           (funcall callback t
+                    (seq-keep (lambda (file)
+                                (when-let* ((found (mayhem--find-repo-file
+                                                    (cons "github.com" path) file paths)))
+                                  (cons file found)))
+                              files)))))))))
+
+(defun mayhem--split-source (source)
+  "Return SOURCE, \"FILE:LINE:COLUMN\" or \"FILE:LINE\", as (FILE . LINE), or nil.
+LINE is a string, nil for line 0, which stands for one unknown."
+  (when (and source (string-match "\\`\\(.+?\\):\\([0-9]+\\)\\(?::[0-9]+\\)?\\'" source))
+    (let ((line (match-string 2 source)))
+      (cons (match-string 1 source) (unless (equal line "0") line)))))
+
+(defun mayhem--lookup-files (scm frames)
+  "Return the source files in FRAMES to look up in SCM's GitHub repository.
+FRAMES are as `mayhem--backtrace-frames' gives them.  Nil when SCM names
+no commit on GitHub, or `mayhem-github-lookup' is nil."
+  (let ((repo (mayhem--repo (alist-get 'scm_remote_origin scm))))
+    (when (and mayhem-github-lookup (alist-get 'revision scm)
+               (equal (car repo) "github.com"))
+      (delete-dups
+       (seq-keep (lambda (call)
+                   (when-let* ((file (car (mayhem--split-source (cdr call)))))
+                     (unless (mayhem--library-file-p repo file) file)))
+                 (apply #'append frames))))))
+
+(defun mayhem--source-url (scm source &optional places)
+  "Return the web link to SOURCE, \"FILE:LINE:COLUMN\", at SCM's commit.
+SCM is a run's alist with `mayhem--scm-fields'.  PLACES, if given, is
+\(ALIST), of files to their paths in SCM's repository, as
+`mayhem--fetch-repo-files' finds them; else FILE tells its own, as in
+`mayhem--repo-file'.  Nil when SCM names no commit, FILE's place is not
+known, or its host's links are not."
+  (pcase-let ((`(,file . ,line) (mayhem--split-source source)))
+    (when-let* ((file)
+                (repo (mayhem--repo (alist-get 'scm_remote_origin scm)))
+                (revision (alist-get 'revision scm))
+                (path (if places
+                          (cdr (assoc file (car places)))
+                        (mayhem--repo-file repo file)))
+                (forge (cond ((equal (car repo) "github.com") '("blob" . "#L"))
+                             ((string-match-p "gitlab" (car repo)) '("-/blob" . "#L"))
+                             ((equal (car repo) "bitbucket.org") '("src" . "#lines-")))))
+      (concat (mayhem--repo-url repo) "/" (car forge) "/" revision "/"
+              (mapconcat #'url-hexify-string (split-string path "/") "/")
+              (and line (concat (cdr forge) line))))))
+
 (defun mayhem--image-url (image)
   "Return the web page of the Docker IMAGE, such as \"debian:stretch\".
 Its tag's page on Docker Hub, GitHub or Quay; nil for other registries,
@@ -848,6 +998,20 @@ first's crash and backtrace, parsed into `frames' when the API did."
                                   (mayhem--pick r '(sha256 run_number execution_time)))
                                 all))))))
 
+(defun mayhem--fetch-evidence-scm (path evidence callback)
+  "Add to EVIDENCE of a code defect the `scm' of the run its crash is from.
+PATH is its target's.  Call CALLBACK with (t EVIDENCE), without `scm'
+when the run cannot be had: it only links the backtrace."
+  (if-let* ((run (and (alist-get 'frames evidence) (alist-get 'run_number evidence))))
+      (mayhem--api-get (concat path (format "/run/%s" run)) nil
+                       (lambda (ok data)
+                         (funcall callback t
+                                  (if ok
+                                      (append evidence
+                                              `((scm . ,(mayhem--pick data mayhem--scm-fields))))
+                                    evidence))))
+    (funcall callback t evidence)))
+
 (defun mayhem--fetch-defect (owner project target number run callback)
   "Fetch defect NUMBER of TARGET of PROJECT of OWNER, with its evidence.
 Call CALLBACK with (OK DATA): DATA is an alist with `defect', `run',
@@ -855,7 +1019,7 @@ Call CALLBACK with (OK DATA): DATA is an alist with `defect', `run',
 message.  `run' is RUN, a run number, or else the last run that saw
 it, and `scm' that run's commit and CI build.  An API defect's evidence
 is that run's HTTP exchange; a code defect's, its first page of test
-cases and the first one's crash."
+cases and the first one's crash, with its own run's `scm'."
   (let ((path (mayhem--path "/api/v2/owner/%s/project/%s/target/%s"
                             owner project target)))
     (mayhem--api-get
@@ -878,8 +1042,10 @@ cases and the first one's crash."
                      (mayhem--api-get (concat path (format "/defect/%s/testcase_report" number))
                                       `((per_page ,mayhem--page-size))
                                       (lambda (ok reports)
-                                        (funcall cb ok (if ok (mayhem--code-evidence reports)
-                                                         reports)))))
+                                        (if ok
+                                            (mayhem--fetch-evidence-scm
+                                             path (mayhem--code-evidence reports) cb)
+                                          (funcall cb nil reports)))))
                     (t (funcall cb t nil)))))
                 ;; The run's commit is a nicety: the page shows without it.
                 (scm (lambda (cb)
@@ -909,7 +1075,7 @@ cases and the first one's crash."
   "Fetch the test case SHA256 of RUN of TARGET of PROJECT of OWNER.
 Call CALLBACK with (OK DATA): DATA is an alist with `testcase', its
 defects, frames and backtrace, trimmed to what its page shows, and the
-`run''s start, or an error message."
+`run''s start and commit, or an error message."
   (let ((path (mayhem--path "/api/v2/owner/%s/project/%s/target/%s/run/%s"
                             owner project target (format "%s" run))))
     (mayhem--fetch-each
@@ -936,8 +1102,11 @@ defects, frames and backtrace, trimmed to what its page shows, and the
        (run . ,(lambda (cb)
                  (mayhem--api-get path nil
                                   (lambda (ok run)
-                                    (funcall cb ok (if ok (mayhem--pick run '(started_at))
-                                                     run)))))))
+                                    (funcall cb ok
+                                             (if ok
+                                                 (mayhem--pick
+                                                  run (cons 'started_at mayhem--scm-fields))
+                                               run)))))))
      callback)))
 
 (defun mayhem--output-streams (output)
