@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
+* A backtrace's source files link to their line on GitHub, GitLab or Bitbucket, at the commit of the crash's run, when their path names the repository
 * The cache drops what was last fetched over 30 days ago, as it opens (`mayhem-sync-keep-for`)
 * A page shown again, as with `C-x b`, refetches what is no longer fresh, as reopening it does
 * A going run's page out of sight no longer refetches itself; it catches up once shown

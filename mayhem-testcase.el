@@ -111,9 +111,8 @@ RUN is a run of TARGET of PROJECT of OWNER."
                                  (alist-get 'hexdump test))
                    t)
      (mayhem-testcase--output (alist-get 'output test))
-     (mayhem-block "Backtrace" (if-let* ((frames (alist-get 'frames test)))
-                                   (mayhem-backtrace frames)
-                                 (alist-get 'backtrace test))))))
+     (mayhem-backtrace (alist-get 'frames test) (alist-get 'backtrace test)
+                       (alist-get 'run data)))))
 
 (defun mayhem-testcase--skeleton ()
   "Return grey bars shaped like a test case's page, shown until its data lands."

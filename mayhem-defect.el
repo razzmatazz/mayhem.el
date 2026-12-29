@@ -92,9 +92,10 @@ The defect is of TARGET of PROJECT of OWNER.  It lists the first
      (when (> count (length testcases))
        (mayhem-notice (format "%d more in the web app" (- count (length testcases))))))))
 
-(defun mayhem-defect--evidence-blocks (source evidence)
+(defun mayhem-defect--evidence-blocks (source evidence scm)
   "Return the sections of EVIDENCE of a defect from SOURCE, trace last.
-SOURCE is \"api\" or \"code\"."
+SOURCE is \"api\" or \"code\".  SCM, of the run EVIDENCE is from, links
+a backtrace's files."
   (pcase source
     ("api"
      (vui-fragment
@@ -106,10 +107,7 @@ SOURCE is \"api\" or \"code\"."
       (mayhem-block "Reproduce"
                     (when-let* ((cmd (alist-get 'repro_cmdline evidence)))
                       (mayhem-command cmd)))
-      (mayhem-block "Backtrace"
-                    (if-let* ((frames (alist-get 'frames evidence)))
-                        (mayhem-backtrace frames)
-                      (alist-get 'backtrace evidence)))))))
+      (mayhem-backtrace (alist-get 'frames evidence) (alist-get 'backtrace evidence) scm)))))
 
 (defun mayhem-defect--render (owner project target data)
   "Return the vnodes of a defect of TARGET of PROJECT of OWNER, showing DATA."
@@ -144,7 +142,13 @@ SOURCE is \"api\" or \"code\"."
                                              (mayhem-page-width)))))
      (when (equal (alist-get 'source defect) "code")
        (mayhem-defect--testcases owner project target (alist-get 'evidence data)))
-     (mayhem-defect--evidence-blocks (alist-get 'source defect) (alist-get 'evidence data)))))
+     (let ((evidence (alist-get 'evidence data)))
+       (mayhem-defect--evidence-blocks
+        (alist-get 'source defect) evidence
+        ;; The crash shown may be from another run than the page's.
+        (alist-get 'scm (if (equal (alist-get 'run_number evidence) (alist-get 'run data))
+                            data
+                          evidence)))))))
 
 (defun mayhem-defect--skeleton ()
   "Return grey bars shaped like a defect's page, shown until its data lands."

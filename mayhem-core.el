@@ -587,6 +587,37 @@ are not known: GitHub's, GitLab's and Bitbucket's are."
       ('branch (and forge (concat home "/" (car forge) "/" ref)))
       ('commit (and forge (concat home "/" (cdr forge) "/" ref))))))
 
+(defun mayhem--repo-file (repo file)
+  "Return the path in REPO, (HOST . PATH), of FILE, a build's source path.
+That is what follows the directory named as REPO, as builds keep their
+checkout in one: /src/zlib/./inflate.c is inflate.c of madler/zlib.
+Nil without one: the file is then a library's, or its place unknown."
+  (let ((name (regexp-quote (file-name-nondirectory (cdr repo))))
+        (file (let (file-name-handler-alist) (expand-file-name file "/")))
+        case-fold-search)
+    ;; GitHub's runners check out into work/NAME/NAME.
+    (when (or (string-match (format "/work/%s/%s/" name name) file)
+              (string-match (format "/%s/" name) file))
+      (substring file (match-end 0)))))
+
+(defun mayhem--source-url (scm source)
+  "Return the web link to SOURCE, \"FILE:LINE:COLUMN\", at SCM's commit.
+SCM is a run's alist with `mayhem--scm-fields'.  Nil when it names no
+commit, FILE is not known to be in its repository, or its host's links
+are not known."
+  (when-let* ((repo (mayhem--repo (alist-get 'scm_remote_origin scm)))
+              (revision (alist-get 'revision scm))
+              ((string-match "\\`\\(.+?\\):\\([0-9]+\\)\\(?::[0-9]+\\)?\\'" source))
+              (line (match-string 2 source))
+              (file (mayhem--repo-file repo (match-string 1 source)))
+              (forge (cond ((equal (car repo) "github.com") '("blob" . "#L"))
+                           ((string-match-p "gitlab" (car repo)) '("-/blob" . "#L"))
+                           ((equal (car repo) "bitbucket.org") '("src" . "#lines-")))))
+    (concat (mayhem--repo-url repo) "/" (car forge) "/" revision "/"
+            (mapconcat #'url-hexify-string (split-string file "/") "/")
+            ;; Line 0 is a line unknown.
+            (unless (equal line "0") (concat (cdr forge) line)))))
+
 (defun mayhem--image-url (image)
   "Return the web page of the Docker IMAGE, such as \"debian:stretch\".
 Its tag's page on Docker Hub, GitHub or Quay; nil for other registries,
@@ -848,6 +879,22 @@ first's crash and backtrace, parsed into `frames' when the API did."
                                   (mayhem--pick r '(sha256 run_number execution_time)))
                                 all))))))
 
+(defun mayhem--fetch-evidence-scm (path run evidence callback)
+  "Add to EVIDENCE of a code defect the `scm' of the run its crash is from.
+PATH is its target's.  Call CALLBACK with (t EVIDENCE), without `scm'
+when that is RUN, whose own the page has, or the run cannot be had: it
+only links the backtrace."
+  (let ((from (alist-get 'run_number evidence)))
+    (if (or (null from) (equal from run) (null (alist-get 'frames evidence)))
+        (funcall callback t evidence)
+      (mayhem--api-get (concat path (format "/run/%s" from)) nil
+                       (lambda (ok data)
+                         (funcall callback t
+                                  (if ok
+                                      (append evidence
+                                              `((scm . ,(mayhem--pick data mayhem--scm-fields))))
+                                    evidence)))))))
+
 (defun mayhem--fetch-defect (owner project target number run callback)
   "Fetch defect NUMBER of TARGET of PROJECT of OWNER, with its evidence.
 Call CALLBACK with (OK DATA): DATA is an alist with `defect', `run',
@@ -855,7 +902,7 @@ Call CALLBACK with (OK DATA): DATA is an alist with `defect', `run',
 message.  `run' is RUN, a run number, or else the last run that saw
 it, and `scm' that run's commit and CI build.  An API defect's evidence
 is that run's HTTP exchange; a code defect's, its first page of test
-cases and the first one's crash."
+cases and the first one's crash, with its run's `scm' if another run."
   (let ((path (mayhem--path "/api/v2/owner/%s/project/%s/target/%s"
                             owner project target)))
     (mayhem--api-get
@@ -878,8 +925,10 @@ cases and the first one's crash."
                      (mayhem--api-get (concat path (format "/defect/%s/testcase_report" number))
                                       `((per_page ,mayhem--page-size))
                                       (lambda (ok reports)
-                                        (funcall cb ok (if ok (mayhem--code-evidence reports)
-                                                         reports)))))
+                                        (if ok
+                                            (mayhem--fetch-evidence-scm
+                                             path run (mayhem--code-evidence reports) cb)
+                                          (funcall cb nil reports)))))
                     (t (funcall cb t nil)))))
                 ;; The run's commit is a nicety: the page shows without it.
                 (scm (lambda (cb)
@@ -909,7 +958,7 @@ cases and the first one's crash."
   "Fetch the test case SHA256 of RUN of TARGET of PROJECT of OWNER.
 Call CALLBACK with (OK DATA): DATA is an alist with `testcase', its
 defects, frames and backtrace, trimmed to what its page shows, and the
-`run''s start, or an error message."
+`run''s start and commit, or an error message."
   (let ((path (mayhem--path "/api/v2/owner/%s/project/%s/target/%s/run/%s"
                             owner project target (format "%s" run))))
     (mayhem--fetch-each
@@ -936,8 +985,11 @@ defects, frames and backtrace, trimmed to what its page shows, and the
        (run . ,(lambda (cb)
                  (mayhem--api-get path nil
                                   (lambda (ok run)
-                                    (funcall cb ok (if ok (mayhem--pick run '(started_at))
-                                                     run)))))))
+                                    (funcall cb ok
+                                             (if ok
+                                                 (mayhem--pick
+                                                  run (cons 'started_at mayhem--scm-fields))
+                                               run)))))))
      callback)))
 
 (defun mayhem--output-streams (output)

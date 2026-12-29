@@ -807,30 +807,42 @@ first `mayhem-block-lines' lines, then a button growing it in place."
              :what "lines")
          (vui-text (concat text "\n")))))))
 
-(defun mayhem-backtrace (frames)
-  "Return FRAMES, as `mayhem--backtrace-frames' gives them, as text.
-Each frame's number and function, its source below; inlined calls follow."
-  (let ((n -1))
-    (mapconcat
-     (lambda (frame)
-       (setq n (1+ n))
-       (let ((first t))
-         (mapconcat
-          (pcase-lambda (`(,fn . ,src))
-            (concat (if (not first)
-                        (propertize "    inlined by " 'face 'mayhem-label)
-                      (setq first nil)
-                      (propertize (format "#%-3d" n) 'face 'mayhem-label))
-                    ;; Dim a Rust symbol's +0x offset.
-                    (if (string-match "\\+0x[[:xdigit:]]+\\'" fn)
-                        (concat (propertize (substring fn 0 (match-beginning 0))
-                                            'face 'mayhem-target)
-                                (propertize (match-string 0 fn) 'face 'mayhem-label))
-                      (propertize fn 'face 'mayhem-target))
-                    (when src
-                      (concat "\n      " (propertize src 'face 'mayhem-label)))))
-          frame "\n")))
-     frames "\n")))
+(defun mayhem-backtrace (frames text scm)
+  "Return the Backtrace section of a crash, nothing without FRAMES or TEXT.
+FRAMES are as `mayhem--backtrace-frames' gives them: each one's number
+and function, its source below; inlined calls follow.  A source file
+of SCM's repository links to its line at SCM's commit, as
+`mayhem--source-url' does.  Without FRAMES, it shows TEXT."
+  (if (null frames)
+      (mayhem-block "Backtrace" text)
+    (vui-fragment
+     (vui-newline)
+     (mayhem-heading "Backtrace")
+     (apply #'vui-fragment
+            (seq-mapcat (pcase-lambda (`(,frame . ,n))
+                          (mayhem--backtrace-frame frame n scm))
+                        (seq-map-indexed #'cons frames))))))
+
+(defun mayhem--backtrace-frame (frame n scm)
+  "Return the vnodes of FRAME, number N of a backtrace.
+SCM links its sources, as `mayhem--source-url' does."
+  (seq-mapcat
+   (pcase-lambda (`((,fn . ,src) . ,i))
+     (let ((offset (string-match "\\+0x[[:xdigit:]]+\\'" fn))
+           (url (and src (mayhem--source-url scm src))))
+       (delq nil
+             (list (vui-text (concat
+                              (propertize (if (zerop i) (format "#%-3d" n) "    inlined by ")
+                                          'face 'mayhem-label)
+                              (propertize (substring fn 0 offset) 'face 'mayhem-target)
+                              ;; Dim a Rust symbol's +0x offset.
+                              (when offset
+                                (propertize (substring fn offset) 'face 'mayhem-label))
+                              (if src "\n      " "\n")))
+                   (cond (url (mayhem-link src url))
+                         (src (vui-text src :face 'mayhem-label)))
+                   (when src (vui-text "\n"))))))
+   (seq-map-indexed #'cons frame)))
 
 (defun mayhem-tab-row (tabs &optional width)
   "Return a row of TABS underlined across WIDTH columns, as a tab bar.

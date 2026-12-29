@@ -290,10 +290,10 @@ cmds:
                         ("suite 6" 45 ".PNG........IHDR...."))))))
 
 (defconst mayhem-screenshots--frames
-  '((("png_read_IDAT_data" . "pngrutil.c:4182:17"))
-    (("png_read_row" . "pngread.c:528:4"))
-    (("png_read_image" . "pngread.c:742:10"))
-    (("LLVMFuzzerTestOneInput" . "contrib/oss-fuzz/libpng_read_fuzzer.cc:182:3"))
+  '((("png_read_IDAT_data" . "/src/libpng/pngrutil.c:4182:17"))
+    (("png_read_row" . "/src/libpng/pngread.c:528:4"))
+    (("png_read_image" . "/src/libpng/pngread.c:742:10"))
+    (("LLVMFuzzerTestOneInput" . "/src/libpng/contrib/oss-fuzz/libpng_read_fuzzer.cc:182:3"))
     (("fuzzer::Fuzzer::ExecuteCallback" . nil)))
   "The frames of the out-of-bounds read, innermost first.")
 
@@ -487,7 +487,9 @@ SUMMARY: AddressSanitizer: heap-buffer-overflow pngrutil.c:4182:17 in png_read_I
                     (defects ,oob)
                     (frames . ,mayhem-screenshots--frames)
                     (backtrace . ,mayhem-screenshots--backtrace))
-          (run (started_at . ,(mayhem-screenshots--run-at 0)))))
+          (run . ,(seq-filter (lambda (field)
+                                (memq (car field) (cons 'started_at mayhem--scm-fields)))
+                              mayhem-screenshots--run))))
 
       ((run "acme" "billing-api" "api" 7)
        . ((run . ,(mayhem-screenshots--api-run))

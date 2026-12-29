@@ -100,6 +100,14 @@ the repository's host (`github.com/owner/name`); RET follows them with
 `browse-url`.  Branches and commits link on GitHub, GitLab and
 Bitbucket.
 
+So do the source files in a crash's backtrace, to their line at the
+commit of the run it is from.  Mayhem gives a file's path where it was
+built, so only one below a directory named as the repository links:
+`/src/libpng/pngread.c` of `acme/libpng` does, `/app/pngread.c` and
+libraries' files stay plain.  A file the build moved or made may lead
+to a page not found, and lines can be off if the run's image was built
+from another commit than the run names; Mayhem doesn't tell.
+
 A project's defect trend covers the last 12 months, 3 months, 30 days,
 7 days or 24 hours; pick one with RET.  A target's covers 30 days.
 Only members of a workspace can see its trends; others' pages leave the

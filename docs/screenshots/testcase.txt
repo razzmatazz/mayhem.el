@@ -43,11 +43,11 @@ READ of size 1 at 0x6020000000f1 thread T0
 
 Backtrace
 #0  png_read_IDAT_data
-      pngrutil.c:4182:17
+      /src/libpng/pngrutil.c:4182:17
 #1  png_read_row
-      pngread.c:528:4
+      /src/libpng/pngread.c:528:4
 #2  png_read_image
-      pngread.c:742:10
+      /src/libpng/pngread.c:742:10
 #3  LLVMFuzzerTestOneInput
-      contrib/oss-fuzz/libpng_read_fuzzer.cc:182:3
+      /src/libpng/contrib/oss-fuzz/libpng_read_fuzzer.cc:182:3
 #4  fuzzer::Fuzzer::ExecuteCallback
