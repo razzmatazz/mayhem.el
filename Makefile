@@ -31,7 +31,7 @@ RUN_ONLINE = $(DOCKER) run $(ISOLATED) -e CI \
 RUN = $(DOCKER) run $(ISOLATED) --network=none \
   -v "$(CURDIR)":/src:ro -v "$(CURDIR)/.eldev":/src/.eldev -w /src $(IMAGE)
 
-.PHONY: ci ci-all image deps clean compile lint test melpazoid melpazoid-prepare \
+.PHONY: ci ci-all image deps deps-if-stale clean compile lint test melpazoid melpazoid-prepare \
   melpazoid-image melpazoid-check screenshots bench update-architecture-md
 
 # What ci runs at once.  ci-all runs melpazoid, which is the same on every
@@ -47,7 +47,7 @@ CI_CHECKS ?= compile lint test melpazoid
 CI_NOISE := ^ *passed |: no warnings$$|^Indenting region|^Running linter|^$$
 ci: clean
 	$(MAKE) image
-	$(MAKE) deps
+	$(MAKE) deps-if-stale
 	@mkdir -p .ci
 	@for c in $(CI_CHECKS); do \
 	  ( $(MAKE) -s $$c > .ci/$(EMACS)-$$c.log 2>&1; echo $$? > .ci/$(EMACS)-$$c.status ) & \
@@ -92,8 +92,26 @@ image:
 # snapshots, which `(vui "0.1")' all satisfy, so mayhem is checked
 # against the latest, as users install it.
 deps:
-	@mkdir -p .eldev
+	@mkdir -p .eldev/$(EMACS) && rm -f $(DEPS_STAMP)
 	$(RUN_ONLINE) sh -c 'eldev prepare build test lint exec && eldev upgrade'
+	@$(DEPS_KEY) > $(DEPS_STAMP)
+
+# What decides the dependencies: Eldev, mayhem.el's Package-Requires and
+# the image, so the Emacs build.  `make deps' stamps it once it succeeds.
+DEPS_KEY = { cat Eldev; grep '^;; Package-Requires:' mayhem.el; \
+  $(DOCKER) image inspect --format '{{.Id}}' $(IMAGE); } | cksum
+DEPS_STAMP = .eldev/$(EMACS)/deps.stamp
+# Minutes a stamp stays good: a day, so new vui snapshots are still checked.
+DEPS_MAX_AGE ?= 1440
+
+# deps, unless its stamp is current: what ci runs, so that each run does
+# not ask the package archives again, as MELPA limits requests.
+deps-if-stale:
+	@if [ -d .eldev/$(EMACS)/packages ] && [ -f $(DEPS_STAMP) ] \
+	    && [ "$$($(DEPS_KEY))" = "$$(cat $(DEPS_STAMP))" ] \
+	    && [ -n "$$(find $(DEPS_STAMP) -mmin -$(DEPS_MAX_AGE))" ]; then \
+	  echo "deps: fetched under $(DEPS_MAX_AGE) minutes ago, not again; make deps does"; \
+	else $(MAKE) deps; fi
 
 clean:
 	find . -maxdepth 1 -name '*.elc' -delete
@@ -183,7 +201,7 @@ melpazoid-check:
 # sizes, e.g. `make bench BENCH_TARGETS=8000'.
 bench:
 	$(MAKE) image
-	$(MAKE) deps
+	$(MAKE) deps-if-stale
 	$(DOCKER) run $(ISOLATED) --network=none \
 	  -e BENCH_WORKSPACES -e BENCH_PROJECTS -e BENCH_TARGETS -e BENCH_RUNS \
 	  -v "$(CURDIR)":/src:ro -v "$(CURDIR)/.eldev":/src/.eldev -w /src $(IMAGE) \
