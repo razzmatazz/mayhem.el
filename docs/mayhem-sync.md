@@ -48,6 +48,9 @@ A resource is defined beside the page that shows it:
   strings, numbers, symbols), since it is stored printed.  Trim it to
   what the page shows (`mayhem--pick`): API objects carry large fields
   pages never use.
+- A resource that brings files calls DONE with them as a third
+  argument, each `(SHA256 . BYTES)`, and keeps only their names in DATA
+  (see "Schema").
 - `:max-age` is how long a fetch is reused before opening the page
   refetches it: seconds, or a function of the stored data returning
   them.  The default is `mayhem-sync-fresh-for` (30 s).  `t` means for
@@ -64,7 +67,7 @@ A resource is defined beside the page that shows it:
 | A finished run (ended, failed or stopped) | `mayhem-sync-settled-for` (a day) | it no longer changes |
 | A running run | 30 s, and the page, while a window shows it, refetches every `mayhem-run-refresh-interval` (10 s) | it is changing |
 | A defect, a test case | a day | they change rarely, if ever |
-| A finished run's test suite | `t`: for good | it cannot change, and each fetch downloads every file |
+| A finished run's test suite | `t`: for good, until pruned | it cannot change, and each fetch downloads every file |
 | A going run's test suite | 10 minutes | it changes, but each fetch downloads every file |
 
 ### Test suites: fetched once, kept by hash
@@ -75,7 +78,7 @@ fetching it again:
 
 - The `testsuite` resource is keyed by run.  A finished run's suite
   can no longer change, so its `:max-age` is `t`: it is downloaded
-  once, and neither reopening the page nor `g` downloads it again.  A
+  once, until [pruned](#pruning), and neither reopening the page nor `g` downloads it again.  A
   newer run is another key, so its suite is fetched when its page
   first opens.
 - While the run is still going, the suite changes as Mayhem optimizes
@@ -190,23 +193,47 @@ CREATE TABLE file (
   sha256 TEXT PRIMARY KEY,      -- the sha256 of bytes
   bytes  BLOB NOT NULL          -- a test case's file
 );
+
+CREATE TABLE resource_file (    -- which resource brought which file
+  key    TEXT NOT NULL,
+  sha256 TEXT NOT NULL,
+  PRIMARY KEY (key, sha256)
+) WITHOUT ROWID;
 ```
 
 - A row with an `error` but no `body` is a resource whose every fetch
   failed.
-- Rows are never deleted: a resource no page reads any more just stays.
-  Deleting the store's SQLite file is the way to clear it.  Rewriting
-  a row frees its old pages, which SQLite reuses but keeps in the file;
-  `M-x mayhem-doctor` shows how much is free.
+- Rows are deleted only by [pruning](#pruning).  Deleting the store's
+  SQLite file is the way to clear it.  Rewriting a row frees its old
+  pages, which SQLite reuses but keeps in the file; `M-x mayhem-doctor`
+  shows how much is free.
 - `file` holds files by the sha256 of their bytes, so a row never
   goes stale, and runs and targets share it.  A resource that brings
-  files stores them there (`mayhem-sync-put-files`) and keeps only
-  their names in its data, so a page reads one file
+  files hands them to DONE and keeps only their names in its data, so a page reads one file
   (`mayhem-sync-file`) without loading them all.  The `testsuite`
   resource unpacks the suite's tarball as it lands; the tarball
   itself is not kept.
 - Emacs binds a string as a BLOB only when it has the `coding-system`
   property `binary`; else it is stored as text, and bytes are lost.
+
+### Pruning
+
+When an Emacs session first opens the store, `mayhem-sync--prune` drops:
+
+- resources last fetched over `mayhem-sync-keep-for` (30 days; nil
+  keeps them for good) ago, and those whose every fetch failed;
+- files that no resource left brought, by `resource_file`.  This also
+  takes the files a going run's suite no longer has.
+
+It goes by the last fetch, not the last look, so that reading a page
+writes nothing.  A finished run's suite is never refetched, so it is
+dropped after 30 days even if you open it daily, and downloaded once
+more.
+
+A resource, its files and their `resource_file` rows are written in one
+transaction, so a prune by a second Emacs can't take the files before
+their resource lands.  If most of the file is then free, `VACUUM` gives
+it back to the disk.
 
 ### Versions
 
@@ -234,6 +261,6 @@ refetched.
 4. Bump `mayhem-sync--schema` if you changed the shape of an existing
    resource.  A running Emacs applies a bump only when it next opens
    the store.
-5. If it brings files, put them in the `file` table and keep their
-   sha256s in its data, as `testsuite` does.
+5. If it brings files, hand them to DONE as its third argument and keep
+   their sha256s in its data, as `testsuite` does.
 6. List any new endpoint in [mayhem-api-usage.md](mayhem-api-usage.md).

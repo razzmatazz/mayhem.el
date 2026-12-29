@@ -51,16 +51,13 @@ often as other data.")
               (if (not ok)
                   (funcall done nil data)
                 (let ((files (alist-get 'files data)))
-                  (condition-case err
-                      (progn
-                        (mayhem-sync-put-files files)
-                        (funcall done t
-                                 `((live . ,(alist-get 'live data))
-                                   (files . ,(mapcar (pcase-lambda (`(,sha . ,bytes))
-                                                       (list sha (length bytes)
-                                                             (mayhem--bytes-preview bytes)))
-                                                     files)))))
-                    (error (funcall done nil (error-message-string err)))))))))
+                  (funcall done t
+                           `((live . ,(alist-get 'live data))
+                             (files . ,(mapcar (pcase-lambda (`(,sha . ,bytes))
+                                                 (list sha (length bytes)
+                                                       (mayhem--bytes-preview bytes)))
+                                               files)))
+                           files))))))
   :max-age (lambda (data)
              (if (alist-get 'live data) mayhem-testsuite--live-max-age t)))
 

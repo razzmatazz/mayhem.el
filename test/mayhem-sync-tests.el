@@ -6,6 +6,7 @@
 
 ;;; Code:
 
+(require 'cl-lib)
 (require 'ert)
 (require 'mayhem-sync)
 
@@ -76,13 +77,67 @@
 (ert-deftest mayhem-sync-test-files-round-trip ()
   (mayhem-sync-tests--with-db
     (let ((bytes (unibyte-string 0 255 10 ?A 0)))
-      (mayhem-sync-put-files (list (cons "s1" bytes)))
+      (mayhem-sync--write-files mayhem-sync--db "k" (list (cons "s1" bytes)))
       (should (equal (mayhem-sync-file "s1") bytes))
       (should-not (multibyte-string-p (mayhem-sync-file "s1")))
       ;; Named by their bytes: one stored is kept.
-      (mayhem-sync-put-files (list (cons "s1" "other")))
+      (mayhem-sync--write-files mayhem-sync--db "k" (list (cons "s1" "other")))
       (should (equal (mayhem-sync-file "s1") bytes))
       (should-not (mayhem-sync-file "s2")))))
+
+(ert-deftest mayhem-sync-test-prune-drops-old-resources-and-their-files ()
+  (mayhem-sync-tests--with-db
+    (let (done)
+      (mayhem-sync-define-resource suite (_name)
+        :fetch (lambda (cb) (setq done cb)))
+      (mayhem-sync-request '(suite "old"))
+      (funcall done t '("s1" "s2") '(("s1" . "one") ("s2" . "two")))
+      (mayhem-sync-request '(suite "new"))
+      (funcall done t '("s2" "s3") '(("s2" . "two") ("s3" . "three"))))
+    (sqlite-execute mayhem-sync--db "UPDATE resource SET fetched_at = 10 WHERE key = ?"
+                    (list (mayhem-sync-spec-key '(suite "old"))))
+    (mayhem-sync--write-error mayhem-sync--db "failed" "HTTP 500: oops")
+    (mayhem-sync--prune mayhem-sync--db 20.0)
+    (should (equal (sqlite-select mayhem-sync--db "SELECT key FROM resource")
+                   '(("(suite \"new\")"))))
+    (should-not (mayhem-sync-file "s1"))
+    ;; Shared with the suite left.
+    (should (equal (mayhem-sync-file "s2") "two"))
+    (should (equal (mayhem-sync-file "s3") "three"))))
+
+(ert-deftest mayhem-sync-test-prune-drops-files-a-refetch-left-out ()
+  (mayhem-sync-tests--with-db
+    (mayhem-sync--done "k" t '("s1") '(("s1" . "one")))
+    (mayhem-sync--done "k" t '("s2") '(("s2" . "two")))
+    (mayhem-sync--prune mayhem-sync--db 20.0)
+    (should-not (mayhem-sync-file "s1"))
+    (should (equal (mayhem-sync-file "s2") "two"))))
+
+(ert-deftest mayhem-sync-test-prune-compacts-a-mostly-free-store ()
+  (mayhem-sync-tests--with-db
+    (dotimes (i 200)
+      (mayhem-sync--write mayhem-sync--db (format "k%d" i) (make-string 2000 ?x) 10.0))
+    (mayhem-sync--write mayhem-sync--db "kept" '(1) 30.0)
+    (mayhem-sync--prune mayhem-sync--db 20.0)
+    (should (equal (mayhem-sync--read mayhem-sync--db "kept") '((1) 30.0 nil)))
+    (should (equal (caar (sqlite-select mayhem-sync--db "PRAGMA freelist_count")) 0))))
+
+(ert-deftest mayhem-sync-test-opening-prunes ()
+  (let ((mayhem-sync-directory (make-temp-file "mayhem-sync" t))
+        (mayhem-sync--db nil))
+    (cl-letf (((symbol-function 'mayhem--host) (lambda () "test")))
+      (unwind-protect
+          (cl-flet ((reopen () (sqlite-close mayhem-sync--db) (setq mayhem-sync--db nil)))
+            (mayhem-sync--write (mayhem-sync--db) "old" '(1) 10.0)
+            (mayhem-sync--write (mayhem-sync--db) "new" '(1) (float-time))
+            (reopen)
+            (let ((mayhem-sync-keep-for nil))
+              (should (mayhem-sync--read (mayhem-sync--db) "old")))
+            (reopen)
+            (should-not (mayhem-sync--read (mayhem-sync--db) "old"))
+            (should (mayhem-sync--read (mayhem-sync--db) "new")))
+        (when mayhem-sync--db (sqlite-close mayhem-sync--db))
+        (delete-directory mayhem-sync-directory t)))))
 
 (ert-deftest mayhem-sync-test-newer-schema-recreates ()
   (let ((db (mayhem-sync--create (sqlite-open nil))))

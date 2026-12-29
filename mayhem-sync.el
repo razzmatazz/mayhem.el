@@ -59,6 +59,12 @@ refetches them all the same."
   :type 'number
   :group 'mayhem)
 
+(defcustom mayhem-sync-keep-for (* 30 86400)
+  "Seconds data is kept in the store after its last fetch, nil for good.
+Older data is dropped as the store opens, once per Emacs session."
+  :type '(choice (const :tag "For good" nil) number)
+  :group 'mayhem)
+
 (defvar mayhem-sync-change-functions (list #'mayhem-sync--on-change)
   "Functions called with the keys of resources whose snapshot changed.")
 
@@ -66,7 +72,7 @@ refetches them all the same."
   "Functions called with a resource's key and whether it is now loading.
 Loading changes no data, so pages show it in the mode line only.")
 
-(defconst mayhem-sync--schema 12
+(defconst mayhem-sync--schema 13
   "Version of the store's tables, kept in SQLite's `user_version'.
 Bump it also when a resource's data changes shape: the store is then
 recreated rather than read in the old shape.")
@@ -84,17 +90,47 @@ recreated rather than read in the old shape.")
     (unless (= version mayhem-sync--schema)
       (sqlite-execute db "DROP TABLE IF EXISTS resource")
       (sqlite-execute db "DROP TABLE IF EXISTS file")
+      (sqlite-execute db "DROP TABLE IF EXISTS resource_file")
       (sqlite-execute db "CREATE TABLE resource (
   key TEXT PRIMARY KEY, body TEXT, hash TEXT, fetched_at REAL, error TEXT)")
       ;; Files by the sha256 of their bytes, so never stale and shared.
       (sqlite-execute db "CREATE TABLE file (sha256 TEXT PRIMARY KEY, bytes BLOB NOT NULL)")
+      (sqlite-execute db "CREATE TABLE resource_file (
+  key TEXT NOT NULL, sha256 TEXT NOT NULL, PRIMARY KEY (key, sha256)) WITHOUT ROWID")
       (sqlite-execute db (format "PRAGMA user_version = %d" mayhem-sync--schema))
-      ;; Dropping frees the old tables' pages but keeps them in the file.
-      (condition-case err
-          (sqlite-execute db "VACUUM")
-        (error (message "Mayhem: Compacting the sync store failed: %s"
-                        (error-message-string err)))))
+      (mayhem-sync--compact db))
     db))
+
+(defun mayhem-sync--compact (db)
+  "Give the free pages of DB back to the disk.
+SQLite keeps the pages of dropped data in the file otherwise."
+  (condition-case err
+      (sqlite-execute db "VACUUM")
+    (error (message "Mayhem: Compacting the sync store failed: %s"
+                    (error-message-string err)))))
+
+(defun mayhem-sync--prune (db before)
+  "Drop from DB the resources last fetched before the time BEFORE.
+Drop too those never fetched, only failed, and the files no resource
+left brought.  Compact DB if that leaves most of it free."
+  (condition-case err
+      (progn
+        ;; Its first statement writes, so it holds the lock from the start:
+        ;; a second Emacs can't store a suite between the deletes.
+        (with-sqlite-transaction db
+          (sqlite-execute db "DELETE FROM resource WHERE fetched_at IS NULL OR fetched_at < ?"
+                          (list before))
+          (sqlite-execute db "DELETE FROM resource_file
+                              WHERE key NOT IN (SELECT key FROM resource)")
+          (sqlite-execute db "DELETE FROM file
+                              WHERE sha256 NOT IN (SELECT sha256 FROM resource_file)"))
+        ;; Compacting rewrites all that is left, so only when it frees more.
+        (when (> (* 2 (caar (sqlite-select db "PRAGMA freelist_count")))
+                 (caar (sqlite-select db "PRAGMA page_count")))
+          (mayhem-sync--compact db)))
+    ;; Say a second Emacs held the lock: the next session prunes.
+    (error (message "Mayhem: Pruning the sync store failed: %s"
+                    (error-message-string err)))))
 
 (defun mayhem-sync--host ()
   "Return the host of the configured Mayhem server, or \"default\"."
@@ -116,7 +152,10 @@ recreated rather than read in the old shape.")
           (sqlite-pragma db "busy_timeout=2000")
           ;; Else the WAL keeps the size of the largest burst of writes.
           (sqlite-pragma db "journal_size_limit=4194304")
-          (setq mayhem-sync--db (mayhem-sync--create db))))))
+          (mayhem-sync--create db)
+          (when mayhem-sync-keep-for
+            (mayhem-sync--prune db (- (float-time) mayhem-sync-keep-for)))
+          (setq mayhem-sync--db db)))))
 
 (defun mayhem-sync--print (data)
   "Return DATA, plain Lisp data, as a string `read' gives back."
@@ -165,16 +204,18 @@ Unlike `mayhem-sync--read', it leaves the body unread."
 
 ;;;; Files
 
-(defun mayhem-sync-put-files (files)
-  "Store FILES, each (SHA256 . BYTES), BYTES a unibyte string.
-A file is named by the sha256 of its bytes, so one already stored is
-kept as it is."
-  (let ((db (mayhem-sync--db)))
-    (with-sqlite-transaction db
-      (pcase-dolist (`(,sha . ,bytes) files)
-        ;; Bound as a BLOB, not text, by its coding system.
-        (sqlite-execute db "INSERT OR IGNORE INTO file (sha256, bytes) VALUES (?, ?)"
-                        (list sha (propertize bytes 'coding-system 'binary)))))))
+(defun mayhem-sync--write-files (db key files)
+  "Store FILES in DB as those resource KEY brought, in place of its last ones.
+Each is (SHA256 . BYTES), BYTES a unibyte string.  A file is named by
+the sha256 of its bytes, so one already stored is kept as it is."
+  (pcase-dolist (`(,sha . ,bytes) files)
+    ;; Bound as a BLOB, not text, by its coding system.
+    (sqlite-execute db "INSERT OR IGNORE INTO file (sha256, bytes) VALUES (?, ?)"
+                    (list sha (propertize bytes 'coding-system 'binary))))
+  (sqlite-execute db "DELETE FROM resource_file WHERE key = ?" (list key))
+  (pcase-dolist (`(,sha . ,_) files)
+    (sqlite-execute db "INSERT OR IGNORE INTO resource_file (key, sha256) VALUES (?, ?)"
+                    (list key sha))))
 
 (defun mayhem-sync-file (sha256)
   "Return the bytes of the file SHA256 as a unibyte string, nil if not stored."
@@ -192,10 +233,13 @@ kept as it is."
 PROPS are evaluated with ARGS bound.  :fetch is a function of DONE that
 fetches the resource and calls DONE with (OK DATA), as
 `mayhem--api-get' calls back.  DATA must be plain Lisp data that prints
-readably: it is stored printed.  :max-age, seconds or a function of the
-stored DATA returning them, is how long a fetch is reused; by default
-`mayhem-sync-fresh-for'.  t means for good: data that can no longer
-change is not refetched, even by `g'."
+readably: it is stored printed.  If DATA names files, for
+`mayhem-sync-file' to read, DONE takes them as a third argument, each
+\(SHA256 . BYTES).
+
+:max-age, seconds or a function of the stored DATA returning them, is
+how long a fetch is reused; by default `mayhem-sync-fresh-for'.  t means
+for good: data that can no longer change is not refetched, even by `g'."
   (declare (indent 2))
   `(puthash ',name (lambda ,args (list ,@props)) mayhem-sync--resources))
 
@@ -256,22 +300,26 @@ FORCE fetches even data fetched just now, but not data fixed for good
       (let ((answered nil))
         (condition-case err
             (funcall (plist-get (mayhem-sync--props spec) :fetch)
-                     (lambda (ok data)
+                     (lambda (ok data &optional files)
                        (setq answered t)
-                       (mayhem-sync--done key ok data)))
+                       (mayhem-sync--done key ok data files)))
           ;; A fetch that signals as it starts must not stay loading.
           (error (if answered
                      (signal (car err) (cdr err))
                    (mayhem-sync--done key nil (error-message-string err)))))))))
 
-(defun mayhem-sync--done (key ok data)
-  "Store DATA, or the error message DATA unless OK, as resource KEY; notify."
+(defun mayhem-sync--done (key ok data &optional files)
+  "Store DATA, or the error message DATA unless OK, as resource KEY; notify.
+FILES are those DATA names, as for `mayhem-sync--write-files'."
   (mayhem-sync--set-loading key nil)
   (when (condition-case err
             (let ((db (mayhem-sync--db)))
-              (if ok
-                  (mayhem-sync--write db key data (float-time))
-                (mayhem-sync--write-error db key data)))
+              (cond ((not ok) (mayhem-sync--write-error db key data))
+                    ;; At once, so no prune takes files before their resource lands.
+                    (files (with-sqlite-transaction db
+                             (mayhem-sync--write-files db key files)
+                             (mayhem-sync--write db key data (float-time))))
+                    (t (mayhem-sync--write db key data (float-time)))))
           ;; Say a second Emacs held the lock past the timeout: drop the write.
           (error (message "Mayhem: Storing %s failed: %s" key (error-message-string err))
                  nil))

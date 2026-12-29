@@ -140,8 +140,10 @@ cases) for `mayhem-sync-settled-for` (a day).  `g` always refetches,
 however fresh the data is.
 
 The cache lives in `mayhem-sync-directory` (`~/.emacs.d/mayhem/`), one
-SQLite file per Mayhem host; deleting it is safe.  How it works is in
-[mayhem-sync.md](mayhem-sync.md).
+SQLite file per Mayhem host; deleting it is safe.  What was last fetched
+over `mayhem-sync-keep-for` (30 days) ago is dropped from it when an
+Emacs session first opens it, and fetched again if you open its page.
+How it works is in [mayhem-sync.md](mayhem-sync.md).
 
 ## Customization
 
@@ -153,6 +155,7 @@ SQLite file per Mayhem host; deleting it is safe.  How it works is in
 | `mayhem-run-refresh-interval` | `10` | seconds between refreshes of a running run on screen; 0 for none |
 | `mayhem-sync-fresh-for` | `30` | seconds a page's data is reused before refetching |
 | `mayhem-sync-settled-for` | a day | the same, for data that no longer changes |
+| `mayhem-sync-keep-for` | 30 days | how long data is kept in the cache after its last fetch; nil for good |
 | `mayhem-mayhemfile-validate-command` | `mayhem validate --no-docker` | checks a Mayhemfile; nil turns checking off |
 | `mayhem-config-file` | `~/.config/mayhem/mayhem` | where your token is |
 | `mayhem-sync-directory` | `~/.emacs.d/mayhem/` | where the cache is kept |
