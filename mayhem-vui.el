@@ -807,11 +807,6 @@ first `mayhem-block-lines' lines, then a button growing it in place."
              :what "lines")
          (vui-text (concat text "\n")))))))
 
-(mayhem-sync-define-resource repo-files (path revision files)
-  :fetch (lambda (done) (mayhem--fetch-repo-files path revision files done))
-  ;; A commit's files never change.
-  :max-age t)
-
 (defun mayhem-backtrace (frames text scm)
   "Return the Backtrace section of a crash, nothing without FRAMES or TEXT.
 FRAMES are as `mayhem--backtrace-frames' gives them: each one's number
@@ -823,35 +818,18 @@ of SCM's repository links to its line at SCM's commit, as
     (vui-fragment
      (vui-newline)
      (mayhem-heading "Backtrace")
-     (if-let* ((files (mayhem--lookup-files scm frames)))
-         (vui-component 'mayhem-backtrace-looked-up :frames frames :scm scm :files files)
-       (mayhem--backtrace-lines frames scm)))))
+     (apply #'vui-fragment
+            (seq-mapcat (pcase-lambda (`(,frame . ,n))
+                          (mayhem--backtrace-frame frame n scm))
+                        (seq-map-indexed #'cons frames))))))
 
-(vui-defcomponent mayhem-backtrace-looked-up (frames scm files)
-  "FRAMES, linked to where SCM's repository on GitHub has their FILES.
-Until that is known, or if GitHub does not say, as for a private
-repository, they link as their paths tell."
-  :render
-  (let ((snapshot (mayhem-sync-use-resource
-                   (list 'repo-files (cdr (mayhem--repo (alist-get 'scm_remote_origin scm)))
-                         (alist-get 'revision scm) files))))
-    (mayhem--backtrace-lines frames scm (and (plist-get snapshot :fetched-at)
-                                             (list (plist-get snapshot :data))))))
-
-(defun mayhem--backtrace-lines (frames scm &optional places)
-  "Return the vnodes of FRAMES; SCM and PLACES are as for `mayhem--source-url'."
-  (apply #'vui-fragment
-         (seq-mapcat (pcase-lambda (`(,frame . ,n))
-                       (mayhem--backtrace-frame frame n scm places))
-                     (seq-map-indexed #'cons frames))))
-
-(defun mayhem--backtrace-frame (frame n scm places)
+(defun mayhem--backtrace-frame (frame n scm)
   "Return the vnodes of FRAME, number N of a backtrace.
-SCM and PLACES link its sources, as `mayhem--source-url' does."
+SCM links its sources, as `mayhem--source-url' does."
   (seq-mapcat
    (pcase-lambda (`((,fn . ,src) . ,i))
      (let ((offset (string-match "\\+0x[[:xdigit:]]+\\'" fn))
-           (url (and src (mayhem--source-url scm src places))))
+           (url (and src (mayhem--source-url scm src))))
        (delq nil
              (list (vui-text (concat
                               (propertize (if (zerop i) (format "#%-3d" n) "    inlined by ")

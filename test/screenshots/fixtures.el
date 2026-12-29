@@ -450,19 +450,9 @@ Content-Type: application/json
                                ((sha256 . ,(mayhem-screenshots--sha "oob 2")) (run_number . 40)
                                 (execution_time . 0.037))
                                ((sha256 . ,(mayhem-screenshots--sha "oob 3")) (run_number . 38)
-                                (execution_time . 0.052)))
-                    (scm . ,(seq-filter (lambda (field) (memq (car field) mayhem--scm-fields))
-                                        mayhem-screenshots--run)))
+                                (execution_time . 0.052))))
           (scm . ,(seq-filter (lambda (field) (memq (car field) mayhem--scm-fields))
                               mayhem-screenshots--run))))
-
-      ((repo-files "acme/libpng" ,(alist-get 'revision mayhem-screenshots--run)
-                   ("/src/libpng/pngrutil.c" "/src/libpng/pngread.c"
-                    "/src/libpng/contrib/oss-fuzz/libpng_read_fuzzer.cc"))
-       . (("/src/libpng/pngrutil.c" . "pngrutil.c")
-          ("/src/libpng/pngread.c" . "pngread.c")
-          ("/src/libpng/contrib/oss-fuzz/libpng_read_fuzzer.cc"
-           . "contrib/oss-fuzz/libpng_read_fuzzer.cc")))
 
       ((testcase "acme" "libpng" "fuzz-png" 42 ,mayhem-screenshots--testcase-sha)
        . ((testcase (sha256 . ,mayhem-screenshots--testcase-sha) (is_regression)
